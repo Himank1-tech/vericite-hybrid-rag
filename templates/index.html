@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VeriCite — Self-Corrective Hybrid RAG & Agentic Evaluation Engine</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            slate: {
+              950: '#070b14',
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background: radial-gradient(circle at top right, #0f172a 0%, #070b14 60%);
+      color: #e2e8f0;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    .glass-card {
+      background: rgba(15, 23, 42, 0.78);
+      border: 1px solid rgba(51, 65, 85, 0.7);
+      backdrop-filter: blur(12px);
+    }
+    .cite-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      padding: 0.1rem 0.45rem;
+      margin: 0 0.15rem;
+      border-radius: 0.375rem;
+      font-size: 0.78rem;
+      font-weight: 600;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      background: rgba(16, 185, 129, 0.14);
+      border: 1px solid rgba(16, 185, 129, 0.45);
+      color: #34d399;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .cite-pill:hover {
+      background: rgba(16, 185, 129, 0.28);
+      transform: translateY(-1px);
+    }
+    .chunk-highlight {
+      border-color: #10b981 !important;
+      box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.35);
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+  <!-- Top Bar -->
+  <header class="border-b border-slate-800/80 bg-slate-950/80 sticky top-0 z-30 backdrop-blur-md">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-cyan-500 flex items-center justify-center shadow-lg shadow-emerald-500/20">
+          <svg class="w-6 h-6 text-slate-950" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z"/>
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-xl font-bold tracking-tight text-white">VeriCite</h1>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-medium">
+              LangGraph Self-Corrective Hybrid RAG
+            </span>
+          </div>
+          <p class="text-xs text-slate-400">
+            CERT-In (2022–2026) &amp; AIS-140 Telematics Compliance Evaluation Engine
+          </p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="health-pill" class="text-xs px-3 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-300 font-mono">
+          Connecting...
+        </span>
+        <nav class="flex rounded-lg bg-slate-900 p-1 border border-slate-800">
+          <button onclick="switchTab('playground')" id="tab-btn-playground" class="tab-btn px-3 py-1.5 text-xs font-semibold rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+            Live Playground
+          </button>
+          <button onclick="switchTab('benchmark')" id="tab-btn-benchmark" class="tab-btn px-3 py-1.5 text-xs font-semibold rounded-md text-slate-400 hover:text-white">
+            Benchmark Analytics (50-Q)
+          </button>
+          <button onclick="switchTab('corpus')" id="tab-btn-corpus" class="tab-btn px-3 py-1.5 text-xs font-semibold rounded-md text-slate-400 hover:text-white">
+            Corpus (45 Sections)
+          </button>
+        </nav>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+    <!-- TAB 1: LIVE QUERY PLAYGROUND -->
+    <section id="tab-playground" class="space-y-6">
+      <!-- Query Input Panel -->
+      <div class="glass-card rounded-2xl p-5 shadow-xl">
+        <form id="query-form" class="flex flex-col sm:flex-row gap-3">
+          <input
+            id="query-input"
+            type="text"
+            placeholder="Ask a CERT-In cyber compliance or AIS-140 telematics question..."
+            class="flex-1 bg-slate-950/90 border border-slate-700 focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 rounded-xl px-4 py-3 text-sm text-white placeholder-slate-500 outline-none"
+            required
+          />
+          <button
+            id="run-btn"
+            type="submit"
+            class="px-6 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-cyan-500 hover:from-emerald-400 hover:to-cyan-400 text-slate-950 font-bold text-sm shadow-lg shadow-emerald-500/20 transition cursor-pointer flex items-center justify-center gap-2"
+          >
+            <span>Execute Graph</span>
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3"/>
+            </svg>
+          </button>
+        </form>
+
+        <!-- Preset Queries -->
+        <div class="mt-3 flex flex-wrap items-center gap-2">
+          <span class="text-xs text-slate-400 font-medium">Presets:</span>
+          <button type="button" onclick="usePreset('How quickly must an Indian company notify the national cyber response team after noticing an Annex-I breach or ransomware attack?')" class="text-xs px-2.5 py-1 rounded-md bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+            CERT-In 6-Hour Window
+          </button>
+          <button type="button" onclick="usePreset('What happens when a highway truck tracker loses mobile network coverage on mountain roads, and how is backlog replayed?')" class="text-xs px-2.5 py-1 rounded-md bg-slate-800/90 hover:bg-slate-700 text-cyan-300 border border-cyan-800/60 transition">
+            Dead-Zone Rewrite Test
+          </button>
+          <button type="button" onclick="usePreset('What cell temperature and heating rate warn of fire hazards inside electric buses?')" class="text-xs px-2.5 py-1 rounded-md bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+            EV Thermal Runaway (AIS-156)
+          </button>
+          <button type="button" onclick="usePreset('Which authoritative Indian clock servers must servers sync with, and how tight is the allowed drift tolerance?')" class="text-xs px-2.5 py-1 rounded-md bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+            NIC/NPL NTP Sync
+          </button>
+          <button type="button" onclick="usePreset('Under US HIPAA Breach Notification Rule, how many days do hospitals have to notify HHS of a 500-patient PHI breach?')" class="text-xs px-2.5 py-1 rounded-md bg-rose-950/60 hover:bg-rose-900/60 text-rose-300 border border-rose-800/60 transition">
+            Adversarial Refusal (HIPAA)
+          </button>
+        </div>
+      </div>
+
+      <!-- Real-Time LangGraph Execution Trace -->
+      <div class="glass-card rounded-2xl p-5">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-300 flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+            Real-Time LangGraph StateGraph Trace
+          </h2>
+          <span id="trace-status" class="text-xs font-mono text-slate-400">Idle — submit a query to trace execution</span>
+        </div>
+
+        <!-- Visual Pipeline Nodes -->
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-4" id="pipeline-nodes">
+          <div data-node="hybrid_retrieve" class="node-box p-3 rounded-xl bg-slate-900/90 border border-slate-800 text-center transition">
+            <div class="text-[11px] font-mono text-slate-400">NODE 1</div>
+            <div class="text-xs font-bold text-slate-200 mt-0.5">hybrid_retrieve</div>
+            <div class="text-[10px] text-slate-500 mt-1">FAISS + BM25 RRF</div>
+          </div>
+          <div data-node="relevance_grader" class="node-box p-3 rounded-xl bg-slate-900/90 border border-slate-800 text-center transition">
+            <div class="text-[11px] font-mono text-slate-400">NODE 2</div>
+            <div class="text-xs font-bold text-slate-200 mt-0.5">relevance_grader</div>
+            <div class="text-[10px] text-slate-500 mt-1">Structured Verifier</div>
+          </div>
+          <div data-node="query_rewriter" class="node-box p-3 rounded-xl bg-slate-900/90 border border-slate-800 border-dashed text-center transition">
+            <div class="text-[11px] font-mono text-amber-400/80">CONDITIONAL</div>
+            <div class="text-xs font-bold text-slate-200 mt-0.5">query_rewriter</div>
+            <div class="text-[10px] text-slate-500 mt-1">Max 2 Loops (&lt;2 pass)</div>
+          </div>
+          <div data-node="citation_synthesizer" class="node-box p-3 rounded-xl bg-slate-900/90 border border-slate-800 text-center transition">
+            <div class="text-[11px] font-mono text-slate-400">NODE 3</div>
+            <div class="text-xs font-bold text-slate-200 mt-0.5">citation_synthesizer</div>
+            <div class="text-[10px] text-slate-500 mt-1">Strict [Doc §Sec]</div>
+          </div>
+          <div data-node="hallucination_guard" class="node-box p-3 rounded-xl bg-slate-900/90 border border-slate-800 text-center transition">
+            <div class="text-[11px] font-mono text-slate-400">NODE 4</div>
+            <div class="text-xs font-bold text-slate-200 mt-0.5">hallucination_guard</div>
+            <div class="text-[10px] text-slate-500 mt-1">Groundedness 0.0–1.0</div>
+          </div>
+        </div>
+
+        <div id="trace-log" class="space-y-2 text-xs font-mono"></div>
+      </div>
+
+      <!-- Answer + Hallucination Guard & Retrieved Chunks -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Left: Answer + Claim Verification -->
+        <div class="lg:col-span-7 space-y-6">
+          <div class="glass-card rounded-2xl p-5">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-300">
+                Grounded Response &amp; Inline Citations
+              </h2>
+              <div id="answer-badges" class="flex items-center gap-2"></div>
+            </div>
+            <div id="answer-box" class="text-sm leading-relaxed text-slate-200 bg-slate-950/70 border border-slate-800 rounded-xl p-4 min-h-[110px]">
+              <span class="text-slate-500">Submit a query above to inspect VeriCite's grounded synthesis and clickable inline citations.</span>
+            </div>
+
+            <!-- Hallucination Guard Meter -->
+            <div class="mt-4 pt-4 border-t border-slate-800">
+              <div class="flex items-center justify-between text-xs mb-1.5">
+                <span class="font-semibold text-slate-300">Hallucination Guard — Groundedness Score</span>
+                <span id="groundedness-value" class="font-mono font-bold text-emerald-400">--</span>
+              </div>
+              <div class="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+                <div id="groundedness-bar" class="h-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-500" style="width: 0%"></div>
+              </div>
+              <div id="claim-verifications" class="mt-3 space-y-1.5"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Retrieved Chunks & RRF Scores -->
+        <div class="lg:col-span-5">
+          <div class="glass-card rounded-2xl p-5">
+            <div class="flex items-center justify-between mb-3">
+              <h2 class="text-sm font-semibold uppercase tracking-wider text-slate-300">
+                Retrieved Chunks (RRF k=60)
+              </h2>
+              <span class="text-[11px] text-slate-400">Click citation pills to focus</span>
+            </div>
+            <div id="chunks-container" class="space-y-3">
+              <div class="text-xs text-slate-500 py-8 text-center border border-dashed border-slate-800 rounded-xl">
+                Retrieved evidence chunks, RRF scores, and relevance grades will appear here.
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: BENCHMARK ANALYTICS -->
+    <section id="tab-benchmark" class="hidden space-y-6">
+      <!-- KPI Row -->
+      <div class="grid grid-cols-2 lg:grid-cols-5 gap-4" id="benchmark-kpis"></div>
+
+      <!-- Charts Row -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-7 glass-card rounded-2xl p-5">
+          <h3 class="text-sm font-semibold text-slate-200 mb-3">
+            Side-by-Side 50-Question Accuracy &amp; Faithfulness (%)
+          </h3>
+          <div class="h-72">
+            <canvas id="barChart"></canvas>
+          </div>
+        </div>
+        <div class="lg:col-span-5 glass-card rounded-2xl p-5">
+          <h3 class="text-sm font-semibold text-slate-200 mb-3">
+            Multi-Metric Capability Radar
+          </h3>
+          <div class="h-72">
+            <canvas id="radarChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Table -->
+      <div class="glass-card rounded-2xl p-5 overflow-x-auto">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h3 class="text-sm font-semibold text-slate-200">
+            50-Question Golden Dataset Evaluation Summary (`eval/benchmark_results.json`)
+          </h3>
+          <span id="benchmark-meta" class="text-xs font-mono text-slate-400"></span>
+        </div>
+        <table class="w-full text-left text-xs">
+          <thead class="text-slate-400 border-b border-slate-800 uppercase">
+            <tr>
+              <th class="py-2.5 pr-4">System Architecture</th>
+              <th class="py-2.5 px-3 text-center">Hit Rate@3</th>
+              <th class="py-2.5 px-3 text-center">MRR</th>
+              <th class="py-2.5 px-3 text-center">Citation Faithfulness</th>
+              <th class="py-2.5 px-3 text-center">Adversarial Refusal</th>
+              <th class="py-2.5 pl-3 text-right">P50 / P95 Latency</th>
+            </tr>
+          </thead>
+          <tbody id="benchmark-table-body" class="divide-y divide-slate-800/70"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 3: CORPUS EXPLORER -->
+    <section id="tab-corpus" class="hidden space-y-4">
+      <div class="glass-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-sm font-semibold text-slate-200">Knowledge Base Explorer — 15 Documents / 45 Sections</h2>
+          <p class="text-xs text-slate-400">Local out-of-the-box corpus covering Indian Cyber Security (CERT-In 2022–2026) &amp; AIS-140 Telematics</p>
+        </div>
+        <div class="flex gap-2">
+          <button onclick="filterCorpus('ALL')" class="corpus-filter text-xs px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">All (45)</button>
+          <button onclick="filterCorpus('CERT-In Cyber Security')" class="corpus-filter text-xs px-3 py-1.5 rounded-lg bg-slate-900 text-slate-300 border border-slate-700">CERT-In (24)</button>
+          <button onclick="filterCorpus('AIS-140 Fleet Telematics')" class="corpus-filter text-xs px-3 py-1.5 rounded-lg bg-slate-900 text-slate-300 border border-slate-700">AIS-140 (21)</button>
+        </div>
+      </div>
+      <div id="corpus-grid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+    </section>
+  </main>
+
+  <script>
+    let barChartInstance = null;
+    let radarChartInstance = null;
+    let corpusData = [];
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function switchTab(tabName) {
+      ['playground', 'benchmark', 'corpus'].forEach(t => {
+        document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tabName);
+        const btn = document.getElementById(`tab-btn-${t}`);
+        if (t === tabName) {
+          btn.className = 'tab-btn px-3 py-1.5 text-xs font-semibold rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/30';
+        } else {
+          btn.className = 'tab-btn px-3 py-1.5 text-xs font-semibold rounded-md text-slate-400 hover:text-white';
+        }
+      });
+      if (tabName === 'benchmark') loadBenchmark();
+      if (tabName === 'corpus' && corpusData.length === 0) loadCorpus();
+    }
+
+    function usePreset(q) {
+      document.getElementById('query-input').value = q;
+      document.getElementById('query-form').dispatchEvent(new Event('submit'));
+    }
+
+    function resetPipelineNodes() {
+      document.querySelectorAll('.node-box').forEach(el => {
+        el.classList.remove('border-emerald-400', 'bg-emerald-950/40', 'border-amber-400', 'bg-amber-950/30', 'ring-2', 'ring-cyan-400/40');
+        el.classList.add('border-slate-800', 'bg-slate-900/90');
+      });
+    }
+
+    function highlightPipelineNode(nodeName, status) {
+      const el = document.querySelector(`.node-box[data-node="${nodeName}"]`);
+      if (!el) return;
+      el.classList.remove('border-slate-800', 'bg-slate-900/90');
+      if (nodeName === 'query_rewriter' || status === 'trigger_rewrite') {
+        el.classList.add('border-amber-400', 'bg-amber-950/30');
+      } else {
+        el.classList.add('border-emerald-400', 'bg-emerald-950/40');
+      }
+    }
+
+    function renderTraceStep(step) {
+      const log = document.getElementById('trace-log');
+      const badgeColor =
+        step.status === 'rewritten' || step.status === 'trigger_rewrite'
+          ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+          : step.status === 'refused'
+          ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+          : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
+
+      const div = document.createElement('div');
+      div.className = 'flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-950/80 border border-slate-800';
+      div.innerHTML = `
+        <div class="flex items-center gap-2">
+          <span class="px-2 py-0.5 rounded border text-[11px] font-semibold ${badgeColor}">${escapeHtml(step.node)}</span>
+          <span class="text-slate-400">[loop ${step.loop ?? 0}]</span>
+          <span class="text-slate-200">${escapeHtml(step.summary || '')}</span>
+        </div>
+        <span class="text-slate-400 shrink-0">${step.duration_ms ?? 0} ms</span>
+      `;
+      log.appendChild(div);
+    }
+
+    function focusCitation(tag) {
+      document.querySelectorAll('.chunk-card').forEach(c => c.classList.remove('chunk-highlight'));
+      const target = document.querySelector(`.chunk-card[data-tag="${CSS.escape(tag)}"]`);
+      if (target) {
+        target.classList.add('chunk-highlight');
+        target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }
+
+    function renderAnswerWithCitations(answer) {
+      const escaped = escapeHtml(answer);
+      return escaped.replace(/\[([A-Z0-9-]+\s+§[0-9.]+)\]/g, (full, inner) => {
+        const tag = `[${inner}]`;
+        return `<button type="button" onclick="focusCitation('${tag}')" class="cite-pill" title="Click to inspect ${tag}">${tag}</button>`;
+      });
+    }
+
+    function renderResult(res) {
+      const badgesEl = document.getElementById('answer-badges');
+      const answerBox = document.getElementById('answer-box');
+      const chunksEl = document.getElementById('chunks-container');
+      const gBar = document.getElementById('groundedness-bar');
+      const gVal = document.getElementById('groundedness-value');
+      const claimEl = document.getElementById('claim-verifications');
+
+      if (res.refused) {
+        badgesEl.innerHTML = `
+          <span class="text-xs px-2.5 py-1 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/40 font-semibold">
+            Hallucination Refused
+          </span>`;
+      } else {
+        badgesEl.innerHTML = `
+          <span class="text-xs px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 font-semibold">
+            Cited &amp; Grounded (${res.citations_used?.length || 0} sources)
+          </span>`;
+      }
+
+      if (res.rewritten_queries && res.rewritten_queries.length > 0) {
+        badgesEl.innerHTML += `
+          <span class="text-xs px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/40 font-mono">
+            ${res.rewritten_queries.length} rewrite loop(s)
+          </span>`;
+      }
+
+      answerBox.innerHTML = renderAnswerWithCitations(res.answer || '');
+
+      const gScore = Number(res.groundedness_score || 0);
+      gVal.textContent = `${gScore.toFixed(2)} / 1.00`;
+      gBar.style.width = `${Math.round(gScore * 100)}%`;
+      gBar.className = gScore >= 0.8
+        ? 'h-full bg-gradient-to-r from-emerald-500 to-cyan-400 transition-all duration-500'
+        : 'h-full bg-gradient-to-r from-amber-500 to-rose-500 transition-all duration-500';
+
+      claimEl.innerHTML = (res.claim_verifications || []).map((v, idx) => `
+        <div class="text-[11px] px-2.5 py-1.5 rounded bg-slate-900/90 border border-slate-800 flex items-center justify-between gap-2">
+          <span class="text-slate-300 truncate">Claim ${idx + 1}: ${escapeHtml(v.reason)}</span>
+          <span class="font-mono font-semibold ${v.supported ? 'text-emerald-400' : 'text-rose-400'}">
+            ${v.supported ? 'PASS' : 'FAIL'} (${Number(v.support_ratio).toFixed(2)})
+          </span>
+        </div>
+      `).join('');
+
+      const gradeMap = {};
+      (res.grading_results || []).forEach(g => { gradeMap[g.chunk_id] = g; });
+
+      chunksEl.innerHTML = (res.retrieved_chunks || []).map(c => {
+        const g = gradeMap[c.chunk_id];
+        const verdict = g ? g.verdict : 'graded';
+        const isRel = verdict === 'relevant';
+        return `
+          <div data-tag="${escapeHtml(c.citation_tag)}" class="chunk-card p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 transition space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="cite-pill" onclick="focusCitation('${escapeHtml(c.citation_tag)}')">${escapeHtml(c.citation_tag)}</span>
+              <span class="text-[11px] px-2 py-0.5 rounded font-semibold ${isRel ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30' : 'bg-rose-500/15 text-rose-300 border border-rose-500/30'}">
+                ${escapeHtml(verdict.toUpperCase())} ${g ? `(${Number(g.score).toFixed(2)})` : ''}
+              </span>
+            </div>
+            <div class="text-xs font-semibold text-slate-200">${escapeHtml(c.doc_title)} — <span class="text-cyan-300">${escapeHtml(c.section_title)}</span></div>
+            <p class="text-xs text-slate-400 leading-relaxed">${escapeHtml(c.text)}</p>
+            <div class="flex flex-wrap gap-2 pt-1 text-[10px] font-mono text-slate-400">
+              <span class="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800">RRF: ${Number(c.rrf_score || c.score || 0).toFixed(5)}</span>
+              <span class="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800">Dense #${c.dense_rank ?? '-'} (${c.dense_score ?? '-'})</span>
+              <span class="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800">BM25 #${c.bm25_rank ?? '-'} (${c.bm25_score ?? '-'})</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    document.getElementById('query-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const query = document.getElementById('query-input').value.trim();
+      if (!query) return;
+
+      const btn = document.getElementById('run-btn');
+      const traceLog = document.getElementById('trace-log');
+      const traceStatus = document.getElementById('trace-status');
+
+      btn.disabled = true;
+      btn.classList.add('opacity-60');
+      traceLog.innerHTML = '';
+      traceStatus.textContent = 'Streaming LangGraph execution...';
+      resetPipelineNodes();
+
+      try {
+        const resp = await fetch('/api/query/stream', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query, top_k: 3, max_loops: 2 }),
+        });
+
+        const reader = resp.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n\n');
+          buffer = lines.pop() || '';
+
+          for (const block of lines) {
+            if (!block.startsWith('data: ')) continue;
+            const payload = JSON.parse(block.slice(6));
+            if (payload.type === 'node_update') {
+              highlightPipelineNode(payload.node, payload.step?.status);
+              renderTraceStep(payload.step);
+            } else if (payload.type === 'complete') {
+              traceStatus.textContent = `Completed (${payload.result.trace?.length || 0} steps)`;
+              renderResult(payload.result);
+            }
+          }
+        }
+      } catch (err) {
+        traceStatus.textContent = 'Error executing graph';
+        console.error(err);
+      } finally {
+        btn.disabled = false;
+        btn.classList.remove('opacity-60');
+      }
+    });
+
+    async function loadHealth() {
+      try {
+        const res = await fetch('/api/health');
+        const data = await res.json();
+        document.getElementById('health-pill').textContent =
+          `${data.llm_mode} | ${data.embedding_mode} | ${data.corpus_docs} docs / ${data.corpus_chunks} sections`;
+      } catch {
+        document.getElementById('health-pill').textContent = 'API Offline';
+      }
+    }
+
+    async function loadBenchmark() {
+      const res = await fetch('/api/benchmark');
+      if (!res.ok) return;
+      const data = await res.json();
+
+      document.getElementById('benchmark-meta').textContent =
+        `Dataset: ${data.dataset_size} Q&A pairs | Mode: ${data.llm_mode} / ${data.embedding_mode}`;
+
+      const vericite = data.systems.find(s => s.system.includes('VeriCite'))?.metrics;
+      if (vericite) {
+        const kpis = [
+          { label: 'Retrieval Hit@3', val: `${vericite.retrieval_hit_rate_at_3_pct.toFixed(1)}%`, sub: '45 Answerable Queries' },
+          { label: 'Mean Reciprocal Rank', val: `${vericite.mrr.toFixed(4)}`, sub: 'Top-3 Rank Quality' },
+          { label: 'Citation Faithfulness', val: `${vericite.citation_faithfulness_pct.toFixed(1)}%`, sub: 'Claim + Source Verified' },
+          { label: 'Adversarial Refusal', val: `${vericite.adversarial_refusal_rate_pct.toFixed(1)}%`, sub: '5 Out-of-Scope Traps' },
+          { label: 'P50 / P95 Latency', val: `${vericite.p50_latency_ms.toFixed(1)} ms`, sub: `P95: ${vericite.p95_latency_ms.toFixed(1)} ms` },
+        ];
+        document.getElementById('benchmark-kpis').innerHTML = kpis.map(k => `
+          <div class="glass-card rounded-xl p-4">
+            <div class="text-xs text-slate-400">${k.label}</div>
+            <div class="text-2xl font-bold text-emerald-400 mt-1 font-mono">${k.val}</div>
+            <div class="text-[11px] text-slate-500 mt-0.5">${k.sub}</div>
+          </div>
+        `).join('');
+      }
+
+      document.getElementById('benchmark-table-body').innerHTML = data.systems.map(s => {
+        const m = s.metrics;
+        const isOurs = s.system.includes('VeriCite');
+        return `
+          <tr class="${isOurs ? 'bg-emerald-500/10 text-white font-semibold' : 'text-slate-300'}">
+            <td class="py-3 pr-4">${escapeHtml(s.system)}</td>
+            <td class="py-3 px-3 text-center font-mono">${m.retrieval_hit_rate_at_3_pct.toFixed(2)}%</td>
+            <td class="py-3 px-3 text-center font-mono">${m.mrr.toFixed(4)}</td>
+            <td class="py-3 px-3 text-center font-mono">${m.citation_faithfulness_pct.toFixed(2)}%</td>
+            <td class="py-3 px-3 text-center font-mono">${m.adversarial_refusal_rate_pct.toFixed(2)}%</td>
+            <td class="py-3 pl-3 text-right font-mono">${m.p50_latency_ms.toFixed(2)} / ${m.p95_latency_ms.toFixed(2)} ms</td>
+          </tr>
+        `;
+      }).join('');
+
+      const labels = ['Hit Rate@3 (%)', 'MRR (×100)', 'Citation Faithfulness (%)', 'Adversarial Refusal (%)'];
+      const colors = [
+        { bg: 'rgba(100, 116, 139, 0.55)', border: '#94a3b8' },
+        { bg: 'rgba(56, 189, 248, 0.45)', border: '#38bdf8' },
+        { bg: 'rgba(16, 185, 129, 0.65)', border: '#10b981' },
+      ];
+
+      const datasets = data.systems.map((s, idx) => ({
+        label: s.system.split(':')[0],
+        data: [
+          s.metrics.retrieval_hit_rate_at_3_pct,
+          s.metrics.mrr * 100,
+          s.metrics.citation_faithfulness_pct,
+          s.metrics.adversarial_refusal_rate_pct,
+        ],
+        backgroundColor: colors[idx].bg,
+        borderColor: colors[idx].border,
+        borderWidth: 2,
+      }));
+
+      if (barChartInstance) barChartInstance.destroy();
+      barChartInstance = new Chart(document.getElementById('barChart'), {
+        type: 'bar',
+        data: { labels, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            y: { beginAtZero: true, max: 105, grid: { color: 'rgba(51,65,85,0.4)' }, ticks: { color: '#94a3b8' } },
+            x: { grid: { display: false }, ticks: { color: '#cbd5e1' } }
+          },
+          plugins: { legend: { labels: { color: '#e2e8f0' } } }
+        }
+      });
+
+      if (radarChartInstance) radarChartInstance.destroy();
+      radarChartInstance = new Chart(document.getElementById('radarChart'), {
+        type: 'radar',
+        data: { labels, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            r: {
+              min: 0,
+              max: 100,
+              grid: { color: 'rgba(71,85,105,0.45)' },
+              angleLines: { color: 'rgba(71,85,105,0.45)' },
+              pointLabels: { color: '#cbd5e1', font: { size: 11 } },
+              ticks: { display: false }
+            }
+          },
+          plugins: { legend: { labels: { color: '#e2e8f0' } } }
+        }
+      });
+    }
+
+    async function loadCorpus() {
+      const res = await fetch('/api/corpus');
+      const data = await res.json();
+      corpusData = data.chunks || [];
+      renderCorpus(corpusData);
+    }
+
+    function filterCorpus(domain) {
+      if (domain === 'ALL') renderCorpus(corpusData);
+      else renderCorpus(corpusData.filter(c => c.domain === domain));
+    }
+
+    function renderCorpus(items) {
+      document.getElementById('corpus-grid').innerHTML = items.map(c => `
+        <div class="glass-card rounded-xl p-4 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="cite-pill">${escapeHtml(c.citation_tag)}</span>
+            <span class="text-[11px] text-slate-400 font-mono">${escapeHtml(c.domain)}</span>
+          </div>
+          <div class="text-sm font-semibold text-white">${escapeHtml(c.doc_title)}</div>
+          <div class="text-xs font-medium text-cyan-300">${escapeHtml(c.section_id)} ${escapeHtml(c.section_title)}</div>
+          <p class="text-xs text-slate-400 leading-relaxed">${escapeHtml(c.text)}</p>
+        </div>
+      `).join('');
+    }
+
+    loadHealth();
+  </script>
+</body>
+</html>
